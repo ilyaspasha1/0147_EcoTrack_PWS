@@ -1,0 +1,694 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "EcoTrack REST API",
+    "version": "1.0.0",
+    "description": "RESTful backend API for EcoTrack environmental reporting, category management, admin review status logs, and image uploads powered by Express.js, PostgreSQL (Sequelize), Supabase Storage, and Vercel Serverless."
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "Current Server (Local / Vercel)"
+    }
+  ],
+  "tags": [
+    { "name": "Health", "description": "Service health check" },
+    { "name": "Auth", "description": "User registration, JWT authentication, token refresh, logout, and profile" },
+    { "name": "Categories", "description": "Environmental report category management" },
+    { "name": "Reports", "description": "Environmental issue report CRUD, search, filtering, and pagination" },
+    { "name": "Status Logs", "description": "Admin review workflow and report status history" },
+    { "name": "Report Images", "description": "Report photo uploads and deletion via Supabase Storage" }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Provide a valid JWT access token: Bearer <accessToken>"
+      }
+    },
+    "schemas": {
+      "HealthResponse": {
+        "type": "object",
+        "properties": {
+          "status": { "type": "string", "example": "ok" },
+          "service": { "type": "string", "example": "EcoTrack REST API" },
+          "message": { "type": "string", "example": "EcoTrack API is running" },
+          "timestamp": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "status": { "type": "string", "example": "error" },
+          "message": { "type": "string", "example": "Validation failed" },
+          "errors": {
+            "type": "array",
+            "items": { "type": "object" }
+          }
+        }
+      },
+      "User": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "example": 1 },
+          "name": { "type": "string", "example": "Jane Doe" },
+          "email": { "type": "string", "format": "email", "example": "jane@example.com" },
+          "role": { "type": "string", "enum": ["community", "admin"], "example": "community" },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "SanitizedReporter": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "example": 2 },
+          "name": { "type": "string", "example": "Jane Doe" },
+          "email": { "type": "string", "format": "email", "example": "jane@example.com" }
+        }
+      },
+      "AuthTokensResponse": {
+        "type": "object",
+        "properties": {
+          "status": { "type": "string", "example": "success" },
+          "message": { "type": "string", "example": "Login successful" },
+          "accessToken": { "type": "string" },
+          "refreshToken": { "type": "string" },
+          "user": { "$ref": "#/components/schemas/User" }
+        }
+      },
+      "Category": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "example": 1 },
+          "name": { "type": "string", "example": "Waste" },
+          "description": { "type": "string", "nullable": true, "example": "Uncollected trash or illegal dumping" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ReportImage": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "example": 1 },
+          "image_url": { "type": "string", "format": "uri", "example": "https://project.supabase.co/storage/v1/object/public/ecotrack-uploads/reports/1/photo.jpg" },
+          "storage_path": { "type": "string", "example": "reports/1/1700000000000-a1b2c3d4-photo.jpg" },
+          "report_id": { "type": "integer", "example": 1 },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "StatusLog": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "example": 1 },
+          "previous_status": { "type": "string", "nullable": true, "example": "pending" },
+          "new_status": { "type": "string", "enum": ["pending", "in_progress", "resolved", "rejected"], "example": "in_progress" },
+          "review_notes": { "type": "string", "nullable": true, "example": "Assigned to field team" },
+          "report_id": { "type": "integer", "example": 1 },
+          "admin_id": { "type": "integer", "example": 1 },
+          "admin": { "$ref": "#/components/schemas/SanitizedReporter" },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "Report": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "example": 1 },
+          "title": { "type": "string", "example": "Overflowing trash bin" },
+          "description": { "type": "string", "example": "Trash bin near Central Park entrance has been overflowing for 3 days." },
+          "location": { "type": "string", "example": "Central Park North Gate" },
+          "latitude": { "type": "number", "nullable": true, "example": -6.2088 },
+          "longitude": { "type": "number", "nullable": true, "example": 106.8456 },
+          "status": { "type": "string", "enum": ["pending", "in_progress", "resolved", "rejected"], "example": "pending" },
+          "user_id": { "type": "integer", "example": 2 },
+          "category_id": { "type": "integer", "example": 1 },
+          "category": { "$ref": "#/components/schemas/Category" },
+          "reporter": { "$ref": "#/components/schemas/SanitizedReporter" },
+          "images": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ReportImage" }
+          },
+          "statusLogs": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/StatusLog" }
+          },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "Pagination": {
+        "type": "object",
+        "properties": {
+          "total": { "type": "integer", "example": 25 },
+          "page": { "type": "integer", "example": 1 },
+          "limit": { "type": "integer", "example": 10 },
+          "totalPages": { "type": "integer", "example": 3 }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/": {
+      "get": {
+        "tags": ["Health"],
+        "summary": "API health check",
+        "responses": {
+          "200": {
+            "description": "API is running",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/HealthResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/register": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Register a new community user",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["name", "email", "password"],
+                "properties": {
+                  "name": { "type": "string", "example": "Jane Doe" },
+                  "email": { "type": "string", "format": "email", "example": "jane@example.com" },
+                  "password": { "type": "string", "minLength": 6, "example": "secret123" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "User registered successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": { "type": "string", "example": "success" },
+                    "message": { "type": "string", "example": "User registered successfully" },
+                    "user": { "$ref": "#/components/schemas/User" }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Validation failed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "409": { "description": "Email already registered", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Authenticate user and issue JWT access & refresh tokens",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["email", "password"],
+                "properties": {
+                  "email": { "type": "string", "format": "email", "example": "jane@example.com" },
+                  "password": { "type": "string", "example": "secret123" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Login successful", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuthTokensResponse" } } } },
+          "400": { "description": "Validation failed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "401": { "description": "Invalid credentials", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/api/auth/refresh": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Rotate refresh token and issue a new access token",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["refreshToken"],
+                "properties": {
+                  "refreshToken": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Token refreshed successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": { "type": "string", "example": "success" },
+                    "message": { "type": "string", "example": "Token refreshed successfully" },
+                    "accessToken": { "type": "string" },
+                    "refreshToken": { "type": "string" }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "description": "Missing or expired refresh token", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "403": { "description": "Invalid or revoked refresh token", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Invalidate the current user's refresh token",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "Logged out successfully" },
+          "401": { "description": "Unauthorized", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/api/auth/me": {
+      "get": {
+        "tags": ["Auth"],
+        "summary": "Get authenticated user's profile",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": {
+            "description": "User profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": { "type": "string", "example": "success" },
+                    "user": { "$ref": "#/components/schemas/User" }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "description": "Unauthorized", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "404": { "description": "User not found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/api/categories": {
+      "get": {
+        "tags": ["Categories"],
+        "summary": "List all environmental report categories",
+        "responses": {
+          "200": {
+            "description": "List of categories",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": { "type": "string", "example": "success" },
+                    "data": { "type": "array", "items": { "$ref": "#/components/schemas/Category" } }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["Categories"],
+        "summary": "Create a category (Admin only)",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["name"],
+                "properties": {
+                  "name": { "type": "string", "example": "Broken Dustbin" },
+                  "description": { "type": "string", "nullable": true, "example": "Damaged or missing public dustbins" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Category created", "content": { "application/json": { "schema": { "type": "object", "properties": { "status": { "type": "string" }, "message": { "type": "string" }, "data": { "$ref": "#/components/schemas/Category" } } } } } },
+          "400": { "description": "Validation failed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden (Admin only)" },
+          "409": { "description": "Duplicate category name" }
+        }
+      }
+    },
+    "/api/categories/{id}": {
+      "get": {
+        "tags": ["Categories"],
+        "summary": "Get category by ID",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } }
+        ],
+        "responses": {
+          "200": { "description": "Category detail", "content": { "application/json": { "schema": { "type": "object", "properties": { "status": { "type": "string" }, "data": { "$ref": "#/components/schemas/Category" } } } } } },
+          "400": { "description": "Invalid ID" },
+          "404": { "description": "Category not found" }
+        }
+      },
+      "put": {
+        "tags": ["Categories"],
+        "summary": "Update a category (Admin only)",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string" },
+                  "description": { "type": "string", "nullable": true }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Category updated" },
+          "400": { "description": "Validation failed" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden (Admin only)" },
+          "404": { "description": "Category not found" },
+          "409": { "description": "Duplicate category name" }
+        }
+      },
+      "delete": {
+        "tags": ["Categories"],
+        "summary": "Delete a category (Admin only)",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } }
+        ],
+        "responses": {
+          "200": { "description": "Category deleted" },
+          "400": { "description": "Invalid ID" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden (Admin only)" },
+          "404": { "description": "Category not found" }
+        }
+      }
+    },
+    "/api/reports": {
+      "get": {
+        "tags": ["Reports"],
+        "summary": "List reports with search, filtering, and pagination",
+        "description": "Publicly readable. Pass Bearer token when using `mine=true` to filter reports owned by the authenticated user.",
+        "parameters": [
+          { "name": "search", "in": "query", "schema": { "type": "string" }, "description": "Case-insensitive search across title, description, and location" },
+          { "name": "status", "in": "query", "schema": { "type": "string", "enum": ["pending", "in_progress", "resolved", "rejected"] } },
+          { "name": "category_id", "in": "query", "schema": { "type": "integer", "minimum": 1 } },
+          { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1, "default": 1 } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 10 } },
+          { "name": "mine", "in": "query", "schema": { "type": "boolean" }, "description": "When true (requires auth), return only the caller's reports" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated report list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": { "type": "string", "example": "success" },
+                    "data": { "type": "array", "items": { "$ref": "#/components/schemas/Report" } },
+                    "pagination": { "$ref": "#/components/schemas/Pagination" }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Invalid query parameter" },
+          "401": { "description": "Authentication required for mine=true" }
+        }
+      },
+      "post": {
+        "tags": ["Reports"],
+        "summary": "Create a new environmental report",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["title", "description", "location", "category_id"],
+                "properties": {
+                  "title": { "type": "string", "example": "Overflowing trash bin" },
+                  "description": { "type": "string", "example": "Uncollected waste piling up beside the walkway" },
+                  "location": { "type": "string", "example": "Main Street Park" },
+                  "category_id": { "type": "integer", "example": 1 },
+                  "latitude": { "type": "number", "nullable": true, "minimum": -90, "maximum": 90 },
+                  "longitude": { "type": "number", "nullable": true, "minimum": -180, "maximum": 180 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Report created (status forced to pending)", "content": { "application/json": { "schema": { "type": "object", "properties": { "status": { "type": "string" }, "message": { "type": "string" }, "data": { "$ref": "#/components/schemas/Report" } } } } } },
+          "400": { "description": "Validation failed" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Category not found" }
+        }
+      }
+    },
+    "/api/reports/{id}": {
+      "get": {
+        "tags": ["Reports"],
+        "summary": "Get full report details including images and status log history",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } }
+        ],
+        "responses": {
+          "200": { "description": "Report details", "content": { "application/json": { "schema": { "type": "object", "properties": { "status": { "type": "string" }, "data": { "$ref": "#/components/schemas/Report" } } } } } },
+          "400": { "description": "Invalid ID" },
+          "404": { "description": "Report not found" }
+        }
+      },
+      "put": {
+        "tags": ["Reports"],
+        "summary": "Update a report (owner while pending, or admin)",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": { "type": "string" },
+                  "description": { "type": "string" },
+                  "location": { "type": "string" },
+                  "category_id": { "type": "integer" },
+                  "latitude": { "type": "number", "nullable": true },
+                  "longitude": { "type": "number", "nullable": true }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Report updated" },
+          "400": { "description": "Validation failed" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden (not owner, not pending, or attempted status change)" },
+          "404": { "description": "Report or category not found" }
+        }
+      },
+      "delete": {
+        "tags": ["Reports"],
+        "summary": "Delete a report (owner while pending, or admin)",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } }
+        ],
+        "responses": {
+          "200": { "description": "Report deleted" },
+          "400": { "description": "Invalid ID" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden" },
+          "404": { "description": "Report not found" }
+        }
+      }
+    },
+    "/api/reports/{id}/status": {
+      "patch": {
+        "tags": ["Status Logs"],
+        "summary": "Update report status and record a status log entry (Admin only)",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["new_status"],
+                "properties": {
+                  "new_status": { "type": "string", "enum": ["pending", "in_progress", "resolved", "rejected"], "example": "in_progress" },
+                  "review_notes": { "type": "string", "nullable": true, "example": "Inspection scheduled" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Report status updated transactionally",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": { "type": "string", "example": "success" },
+                    "message": { "type": "string" },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "report": { "$ref": "#/components/schemas/Report" },
+                        "statusLog": { "$ref": "#/components/schemas/StatusLog" }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Validation failed" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden (Admin only)" },
+          "404": { "description": "Report not found" }
+        }
+      }
+    },
+    "/api/reports/{id}/logs": {
+      "get": {
+        "tags": ["Status Logs"],
+        "summary": "Get chronological status log history for a report",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Chronological status log entries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": { "type": "string", "example": "success" },
+                    "data": { "type": "array", "items": { "$ref": "#/components/schemas/StatusLog" } }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Invalid report ID" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Report not found" }
+        }
+      }
+    },
+    "/api/reports/{id}/images": {
+      "post": {
+        "tags": ["Report Images"],
+        "summary": "Upload up to 3 images for a report (owner or admin)",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["images"],
+                "properties": {
+                  "images": {
+                    "type": "array",
+                    "maxItems": 3,
+                    "items": { "type": "string", "format": "binary" },
+                    "description": "Up to 3 JPEG, PNG, or WebP images (max 5 MB each)"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Images uploaded and saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": { "type": "string", "example": "success" },
+                    "message": { "type": "string" },
+                    "data": { "type": "array", "items": { "$ref": "#/components/schemas/ReportImage" } }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Invalid file type, size > 5 MB, > 3 files, or empty upload" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden (owner or admin only)" },
+          "404": { "description": "Report not found" }
+        }
+      }
+    },
+    "/api/reports/{id}/images/{imageId}": {
+      "delete": {
+        "tags": ["Report Images"],
+        "summary": "Delete an image from a report and Supabase Storage (owner or admin)",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } },
+          { "name": "imageId", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } }
+        ],
+        "responses": {
+          "200": { "description": "Image deleted" },
+          "400": { "description": "Invalid ID" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden (owner or admin only)" },
+          "404": { "description": "Report or image not found" }
+        }
+      }
+    }
+  }
+}
