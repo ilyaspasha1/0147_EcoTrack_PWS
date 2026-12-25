@@ -1,5 +1,7 @@
 # EcoTrack REST API (`0147_EcoTrack_PWS`)
 
+[![CI](https://github.com/ilyaspasha1/0147_EcoTrack_PWS/actions/workflows/ci.yml/badge.svg)](https://github.com/ilyaspasha1/0147_EcoTrack_PWS/actions/workflows/ci.yml)
+
 ## Overview
 
 EcoTrack REST API is a modular Node.js and Express.js backend for environmental issue reporting and tracking. Community users can register, submit reports (with location coordinates and photo evidence), and track progress, while administrators manage categories and review report statuses with full audit logging. It uses PostgreSQL (Sequelize ORM), Supabase Storage for photo uploads, Swagger UI for interactive API docs, and Vercel for serverless deployment.
@@ -10,7 +12,8 @@ EcoTrack REST API is a modular Node.js and Express.js backend for environmental 
 0147_EcoTrack_PWS/
 ├── config/
 │   ├── database.js           # Sequelize PostgreSQL connection (SSL-aware)
-│   └── supabase.js           # Supabase Storage client & bucket config
+│   ├── supabase.js           # Supabase Storage client & bucket config
+│   └── seed.js               # Idempotent DB seed (categories + admin user)
 ├── models/
 │   ├── User.js               # users table (community/admin, refresh_token)
 │   ├── Category.js           # categories table
@@ -33,16 +36,21 @@ EcoTrack REST API is a modular Node.js and Express.js backend for environmental 
 ├── middleware/
 │   ├── authMiddleware.js     # JWT verification & RBAC authorizeRoles()
 │   ├── uploadMiddleware.js   # Multer memoryStorage (JPEG/PNG/WebP, 5 MB, max 3)
+│   ├── securityMiddleware.js # HTTP security headers & lazy-pruned rate limiter
+│   ├── notFound.js           # 404 JSON catch-all for unmatched routes
 │   └── errorHandler.js       # Centralized JSON error handler
 ├── services/
 │   └── storageService.js     # Supabase Storage upload & delete helpers
 ├── docs/
 │   ├── openapi.json          # OpenAPI 3.0.3 specification
-│   └── swagger.js            # Swagger UI mounted at /api-docs (CDN assets)
+│   ├── swagger.js            # Swagger UI mounted at /api-docs (CDN assets)
+│   └── EcoTrack_API.postman_collection.json # Postman v2.1 collection
 ├── tests/
-│   ├── health.test.js        # Health check & Swagger docs tests
+│   ├── health.test.js        # Health check, Swagger, 404 & security tests
 │   ├── auth.test.js          # Auth validation & token guard tests
 │   └── reports.test.js       # Categories, reports, status logs & upload tests
+├── .github/workflows/
+│   └── ci.yml                # GitHub Actions CI (Node 20.x & 22.x)
 ├── .env.example              # Environment variable template
 ├── .gitignore                # Git ignore rules
 ├── index.js                  # Express entry point (Vercel serverless-compatible)
@@ -102,6 +110,10 @@ Copy `.env.example` to `.env` and configure all 9 keys:
 - [ ] `SUPABASE_SERVICE_ROLE_KEY` — Supabase service role key (server-side only; never commit)
 - [ ] `SUPABASE_BUCKET` — Supabase Storage bucket name (e.g., `ecotrack-uploads`)
 
+Optional seed & rate-limit variables:
+- `ADMIN_NAME` / `ADMIN_EMAIL` / `ADMIN_PASSWORD` — Override default admin credentials for `npm run seed` (defaults: `EcoTrack Admin`, `admin@ecotrack.local`, `Admin123!`)
+- `RATE_LIMIT_WINDOW_MS` / `RATE_LIMIT_MAX` — Override rate-limit window and request cap (defaults: `900000` ms / `120` requests per IP)
+
 ## Local Setup
 
 1. **Clone the repository:**
@@ -125,7 +137,13 @@ Copy `.env.example` to `.env` and configure all 9 keys:
    ```
    Populate all variables listed in the checklist above.
 
-4. **Start the server:**
+4. **Seed default data (optional, requires `POSTGRES_URL`):**
+   ```bash
+   npm run seed
+   ```
+   Idempotently inserts the 5 default categories (`Waste`, `Broken Dustbin`, `Broken Road`, `Illegal Dumping`, `Drainage Issue`) and one default `admin` user. It never runs automatically when `index.js` is imported.
+
+5. **Start the server:**
    - Development (with auto-reload):
      ```bash
      npm run dev
@@ -135,10 +153,17 @@ Copy `.env.example` to `.env` and configure all 9 keys:
      npm start
      ```
 
-5. **Open Swagger UI:**
-   Visit `http://localhost:3000/api-docs` (raw spec at `http://localhost:3000/api-docs/openapi.json`).
+6. **Explore API docs:**
+   - **Swagger UI:** `http://localhost:3000/api-docs` (raw spec at `/api-docs/openapi.json`)
+   - **Postman v2.1 Collection:** Import [docs/EcoTrack_API.postman_collection.json](docs/EcoTrack_API.postman_collection.json) into Postman. It preconfigures `{{baseUrl}}`, `{{accessToken}}`, and `{{refreshToken}}` variables and saves tokens automatically on Login / Refresh.
 
-## Testing
+## Security & Request Hygiene
+
+- Disables `X-Powered-By` and sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `X-XSS-Protection: 0`, `Permissions-Policy`, and HSTS (`Strict-Transport-Security`) when `NODE_ENV=production`.
+- Enforces `1mb` JSON/URL-encoded request payload limits and per-IP rate limiting (`120` requests / `15` minutes by default, returning `429` with `Retry-After`).
+- Returns consistent `404` JSON (`{ status: 'error', message: 'Route not found' }`) for unmatched routes via `middleware/notFound.js`.
+
+## Testing & CI
 
 Run the Jest + Supertest suites:
 
@@ -146,7 +171,9 @@ Run the Jest + Supertest suites:
 npm test
 ```
 
-The test suites (`tests/health.test.js`, `tests/auth.test.js`, `tests/reports.test.js`) cover the health check, Swagger endpoints, auth validation/token guards, RBAC, category/report/status-log guards, and Multer upload validation. They run cleanly **without** requiring a live `.env`, PostgreSQL database, or Supabase connection.
+The test suites (`tests/health.test.js`, `tests/auth.test.js`, `tests/reports.test.js`) cover the health check, Swagger endpoints, 404 handler, security/rate-limit headers, auth validation/token guards, RBAC, category/report/status-log guards, and Multer upload validation. They run cleanly **without** requiring a live `.env`, PostgreSQL database, or Supabase connection.
+
+GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `npm ci` and `npm test` automatically on every push and pull request to `main` across Node.js `20.x` and `22.x`.
 
 ## Deployment (Vercel + Supabase)
 
