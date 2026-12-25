@@ -2,58 +2,105 @@
 
 ## Overview
 
-EcoTrack REST API is a modular Node.js and Express.js backend designed for environmental tracking and reporting workflows. It uses PostgreSQL with Sequelize ORM for relational data persistence, Supabase Storage for file uploads, and is structured for serverless deployment on Vercel.
+EcoTrack REST API is a modular Node.js and Express.js backend for environmental issue reporting and tracking. Community users can register, submit reports (with location coordinates and photo evidence), and track progress, while administrators manage categories and review report statuses with full audit logging. It uses PostgreSQL (Sequelize ORM), Supabase Storage for photo uploads, Swagger UI for interactive API docs, and Vercel for serverless deployment.
 
 ## Architecture
 
-The project follows a layered, modular folder layout to keep HTTP routing, business logic, data access, validation, and documentation separated:
-
 ```text
 0147_EcoTrack_PWS/
-├── config/        # Database, Supabase, and environment configuration
-├── models/        # Sequelize models and associations
-├── controllers/   # HTTP request handlers and response formatting
-├── routes/        # Express route definitions
-├── middleware/    # Auth, validation, error handling, and upload middleware
-├── services/      # Business logic and external service integrations
-├── docs/          # API documentation and specifications
-├── tests/         # Unit and integration tests (Jest & Supertest)
-├── .env.example   # Environment variable template
-├── .gitignore     # Git ignore rules
-├── index.js       # Express app entry point (Vercel serverless-compatible)
-└── package.json   # Project metadata, scripts, and dependencies
+├── config/
+│   ├── database.js           # Sequelize PostgreSQL connection (SSL-aware)
+│   └── supabase.js           # Supabase Storage client & bucket config
+├── models/
+│   ├── User.js               # users table (community/admin, refresh_token)
+│   ├── Category.js           # categories table
+│   ├── Report.js             # reports table (status, coordinates, FKs)
+│   ├── ReportImage.js        # report_images table (CASCADE delete)
+│   ├── StatusLog.js          # status_logs table (admin review history)
+│   └── index.js              # Model associations & central export
+├── controllers/
+│   ├── authController.js     # Register, login, refresh, logout, me
+│   ├── categoryController.js # Category CRUD
+│   ├── reportController.js   # Report CRUD, search, filtering, pagination
+│   ├── statusLogController.js# Transactional status updates & log history
+│   └── reportImageController.js # Image upload & deletion handlers
+├── routes/
+│   ├── authRoutes.js
+│   ├── categoryRoutes.js
+│   ├── reportRoutes.js
+│   ├── statusLogRoutes.js
+│   └── reportImageRoutes.js
+├── middleware/
+│   ├── authMiddleware.js     # JWT verification & RBAC authorizeRoles()
+│   ├── uploadMiddleware.js   # Multer memoryStorage (JPEG/PNG/WebP, 5 MB, max 3)
+│   └── errorHandler.js       # Centralized JSON error handler
+├── services/
+│   └── storageService.js     # Supabase Storage upload & delete helpers
+├── docs/
+│   ├── openapi.json          # OpenAPI 3.0.3 specification
+│   └── swagger.js            # Swagger UI mounted at /api-docs (CDN assets)
+├── tests/
+│   ├── health.test.js        # Health check & Swagger docs tests
+│   ├── auth.test.js          # Auth validation & token guard tests
+│   └── reports.test.js       # Categories, reports, status logs & upload tests
+├── .env.example              # Environment variable template
+├── .gitignore                # Git ignore rules
+├── index.js                  # Express entry point (Vercel serverless-compatible)
+├── vercel.json               # Vercel serverless routing config
+└── package.json              # Metadata, scripts, and dependencies
 ```
-
-### Entry Point & Vercel Compatibility
-
-`index.js` exports the configured Express instance (`module.exports = app`) so Vercel can invoke it directly as a serverless handler (and Supertest can import it cleanly in tests). The HTTP server only binds to `PORT` when the file is executed directly (`require.main === module`).
 
 ## Tech Stack
 
 - **Runtime & Framework:** Node.js (CommonJS), Express.js (`^5`)
-- **Database & ORM:** PostgreSQL (`pg`, `pg-hstore`), Sequelize ORM
+- **Database & ORM:** PostgreSQL (`pg`, `pg-hstore`), Sequelize ORM (`^6`)
 - **Storage:** Supabase Storage (`@supabase/supabase-js`)
-- **Authentication & Security:** JWT (`jsonwebtoken`), password hashing (`bcrypt`), CORS (`cors`)
-- **Validation & File Uploads:** `express-validator`, `multer`
-- **Configuration:** `dotenv`
+- **Auth & Security:** JWT (`jsonwebtoken` access + rotating refresh tokens), `bcrypt`, CORS
+- **Validation & Uploads:** `express-validator`, `multer` (memory storage)
+- **API Documentation:** OpenAPI 3.0.3, `swagger-ui-express` (CDN assets for Vercel)
 - **Testing & Dev Tooling:** Jest, Supertest, Nodemon
-- **Deployment:** Vercel (serverless functions)
+- **Deployment:** Vercel (`@vercel/node`)
 
-## Environment Variables
+## API Endpoints
 
-Copy `.env.example` to `.env` and populate each value:
+| Method | Path | Auth / Role | Description |
+| --- | --- | --- | --- |
+| `GET` | `/` | Public | Health check returning service status & timestamp |
+| `GET` | `/api-docs` | Public | Interactive Swagger UI documentation |
+| `GET` | `/api-docs/openapi.json` | Public | Raw OpenAPI 3.0.3 JSON specification |
+| `POST` | `/api/auth/register` | Public | Register a new `community` user |
+| `POST` | `/api/auth/login` | Public | Authenticate user and issue access & refresh tokens |
+| `POST` | `/api/auth/refresh` | Public | Rotate refresh token and issue a new access token |
+| `POST` | `/api/auth/logout` | Bearer JWT | Clear stored refresh token |
+| `GET` | `/api/auth/me` | Bearer JWT | Retrieve authenticated user profile |
+| `GET` | `/api/categories` | Public | List all categories |
+| `GET` | `/api/categories/:id` | Public | Get a single category by ID |
+| `POST` | `/api/categories` | Admin | Create a new category |
+| `PUT` | `/api/categories/:id` | Admin | Update an existing category |
+| `DELETE` | `/api/categories/:id` | Admin | Delete a category |
+| `GET` | `/api/reports` | Public / Optional JWT | List reports with `?search=`, `?status=`, `?category_id=`, `?page=`, `?limit=`, and `?mine=true` (auth required for `mine=true`) |
+| `POST` | `/api/reports` | Community / Admin | Create a report (`status` forced to `pending`) |
+| `GET` | `/api/reports/:id` | Public | Get full report details, images, and status logs |
+| `PUT` | `/api/reports/:id` | Owner (pending) / Admin | Update report details |
+| `DELETE` | `/api/reports/:id` | Owner (pending) / Admin | Delete a report |
+| `PATCH` | `/api/reports/:id/status` | Admin | Update report status & log history inside a transaction |
+| `GET` | `/api/reports/:id/logs` | Bearer JWT | Get chronological status log history for a report |
+| `POST` | `/api/reports/:id/images` | Owner / Admin | Upload up to 3 images (`images` field, JPEG/PNG/WebP, max 5 MB each) |
+| `DELETE` | `/api/reports/:id/images/:imageId` | Owner / Admin | Delete an image from Supabase Storage and DB |
 
-| Variable | Description |
-| --- | --- |
-| `PORT` | Local server port (defaults to `3000`) |
-| `POSTGRES_URL` | PostgreSQL connection URI |
-| `JWT_SECRET` | Secret key for signing access tokens |
-| `JWT_REFRESH_SECRET` | Secret key for signing refresh tokens |
-| `JWT_EXPIRES` | Access token lifetime (e.g., `15m`) |
-| `JWT_REFRESH_EXPIRES` | Refresh token lifetime (e.g., `7d`) |
-| `SUPABASE_URL` | Supabase project URL |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase service role key (server-side only; never commit) |
-| `SUPABASE_BUCKET` | Target Supabase Storage bucket name |
+## Environment Variables Checklist
+
+Copy `.env.example` to `.env` and configure all 9 keys:
+
+- [ ] `PORT` — Local server port (defaults to `3000`)
+- [ ] `POSTGRES_URL` — PostgreSQL connection string (SSL auto-enabled when `NODE_ENV=production` or URL includes `supabase`)
+- [ ] `JWT_SECRET` — Secret key for signing access tokens
+- [ ] `JWT_REFRESH_SECRET` — Secret key for signing refresh tokens
+- [ ] `JWT_EXPIRES` — Access token lifetime (e.g., `15m`)
+- [ ] `JWT_REFRESH_EXPIRES` — Refresh token lifetime (e.g., `7d`)
+- [ ] `SUPABASE_URL` — Supabase project URL
+- [ ] `SUPABASE_SERVICE_ROLE_KEY` — Supabase service role key (server-side only; never commit)
+- [ ] `SUPABASE_BUCKET` — Supabase Storage bucket name (e.g., `ecotrack-uploads`)
 
 ## Local Setup
 
@@ -68,7 +115,7 @@ Copy `.env.example` to `.env` and populate each value:
    npm install
    ```
 
-3. **Configure environment variables:**
+3. **Create `.env`:**
    ```bash
    cp .env.example .env
    ```
@@ -76,38 +123,42 @@ Copy `.env.example` to `.env` and populate each value:
    ```powershell
    Copy-Item .env.example .env
    ```
-   Update `.env` with your PostgreSQL, JWT, and Supabase credentials.
+   Populate all variables listed in the checklist above.
 
-4. **Run the server:**
+4. **Start the server:**
    - Development (with auto-reload):
      ```bash
      npm run dev
      ```
-   - Production / standard start:
+   - Standard start:
      ```bash
      npm start
      ```
 
-5. **Run tests:**
-   ```bash
-   npm test
-   ```
+5. **Open Swagger UI:**
+   Visit `http://localhost:3000/api-docs` (raw spec at `http://localhost:3000/api-docs/openapi.json`).
 
-## Health Check
+## Testing
 
-Verify the server is running with:
+Run the Jest + Supertest suites:
 
-```http
-GET /
+```bash
+npm test
 ```
 
-Expected `200 OK` JSON response:
+The test suites (`tests/health.test.js`, `tests/auth.test.js`, `tests/reports.test.js`) cover the health check, Swagger endpoints, auth validation/token guards, RBAC, category/report/status-log guards, and Multer upload validation. They run cleanly **without** requiring a live `.env`, PostgreSQL database, or Supabase connection.
 
-```json
-{
-  "status": "ok",
-  "service": "EcoTrack REST API",
-  "message": "EcoTrack API is running",
-  "timestamp": "2026-12-26T00:00:00.000Z"
-}
-```
+## Deployment (Vercel + Supabase)
+
+1. **Configure Supabase:**
+   - Create a Supabase project and copy the PostgreSQL connection string (`POSTGRES_URL`). Use the **Transaction Pooler** or **Session Pooler** URI for serverless connections; SSL is enabled automatically when `NODE_ENV=production` or the URL contains `supabase`.
+   - In **Storage**, create a public bucket matching `SUPABASE_BUCKET` (e.g., `ecotrack-uploads`).
+   - Copy your `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` from **Project Settings → API**.
+
+2. **Deploy to Vercel:**
+   - Import the repository in Vercel (or run `vercel` via the Vercel CLI).
+   - [vercel.json](vercel.json) automatically builds `index.js` with `@vercel/node` and routes `/(.*)` to the exported Express app.
+   - Add all 9 environment variables from `.env.example` (plus `NODE_ENV=production`) under **Vercel Project Settings → Environment Variables**.
+   - Deploy and verify:
+     - `GET https://<your-app>.vercel.app/` returns `{ "status": "ok", ... }`
+     - `GET https://<your-app>.vercel.app/api-docs` loads the interactive Swagger UI using CDN assets.
