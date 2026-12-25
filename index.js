@@ -2,6 +2,7 @@ require('dotenv').config();
 
 const express = require('express');
 const cors = require('cors');
+const { sequelize } = require('./models');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -19,10 +20,31 @@ app.get('/', (req, res) => {
   });
 });
 
+async function initDatabase() {
+  if (!process.env.POSTGRES_URL) {
+    return false;
+  }
+
+  await sequelize.authenticate();
+  return true;
+}
+
+app.initDatabase = initDatabase;
+
 if (require.main === module) {
   app.listen(PORT, () => {
     console.log(`EcoTrack REST API listening on port ${PORT}`);
   });
+
+  if (process.env.POSTGRES_URL) {
+    initDatabase()
+      .then(() => {
+        console.log('Database connection established successfully.');
+      })
+      .catch((error) => {
+        console.error('Unable to connect to the database:', error.message);
+      });
+  }
 }
 
 module.exports = app;
