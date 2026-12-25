@@ -1,0 +1,36 @@
+const request = require('supertest');
+const app = require('../index');
+
+describe('Health Check & API Documentation Endpoints', () => {
+  test('GET / returns 200 with expected health check payload', async () => {
+    const res = await request(app).get('/');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(
+      expect.objectContaining({
+        status: 'ok',
+        service: 'EcoTrack REST API',
+        message: 'EcoTrack API is running',
+      })
+    );
+    expect(typeof res.body.timestamp).toBe('string');
+    expect(Number.isNaN(Date.parse(res.body.timestamp))).toBe(false);
+  });
+
+  test('GET /api-docs/ serves Swagger UI HTML', async () => {
+    const res = await request(app).get('/api-docs/');
+
+    expect(res.status).toBe(200);
+    expect(res.text).toContain('swagger-ui');
+  });
+
+  test('GET /api-docs/openapi.json returns OpenAPI 3.0.3 spec', async () => {
+    const res = await request(app).get('/api-docs/openapi.json');
+
+    expect(res.status).toBe(200);
+    expect(res.body.openapi).toBe('3.0.3');
+    expect(res.body.paths).toHaveProperty('/');
+    expect(res.body.paths).toHaveProperty('/api/auth/login');
+    expect(res.body.paths).toHaveProperty('/api/reports/{id}/images');
+  });
+});
