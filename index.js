@@ -8,6 +8,7 @@ const categoryRoutes = require('./routes/categoryRoutes');
 const reportRoutes = require('./routes/reportRoutes');
 const statusLogRoutes = require('./routes/statusLogRoutes');
 const reportImageRoutes = require('./routes/reportImageRoutes');
+const swaggerRouter = require('./docs/swagger');
 const errorHandler = require('./middleware/errorHandler');
 
 const app = express();
@@ -25,6 +26,8 @@ app.get('/', (req, res) => {
     timestamp: new Date().toISOString(),
   });
 });
+
+app.use('/api-docs', swaggerRouter);
 
 app.use('/api/auth', authRoutes);
 app.use('/api/categories', categoryRoutes);
