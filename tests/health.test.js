@@ -33,4 +33,14 @@ describe('Health Check & API Documentation Endpoints', () => {
     expect(res.body.paths).toHaveProperty('/api/auth/login');
     expect(res.body.paths).toHaveProperty('/api/reports/{id}/images');
   });
+
+  test('returns 404 JSON for unmatched routes', async () => {
+    const res = await request(app).get('/api/unknown-route');
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({
+      status: 'error',
+      message: 'Route not found',
+    });
+  });
 });

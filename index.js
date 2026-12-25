@@ -9,6 +9,7 @@ const reportRoutes = require('./routes/reportRoutes');
 const statusLogRoutes = require('./routes/statusLogRoutes');
 const reportImageRoutes = require('./routes/reportImageRoutes');
 const swaggerRouter = require('./docs/swagger');
+const notFound = require('./middleware/notFound');
 const errorHandler = require('./middleware/errorHandler');
 
 const app = express();
@@ -35,6 +36,7 @@ app.use('/api/reports', statusLogRoutes);
 app.use('/api/reports', reportImageRoutes);
 app.use('/api/reports', reportRoutes);
 
+app.use(notFound);
 app.use(errorHandler);
 
 async function initDatabase() {
