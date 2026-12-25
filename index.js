@@ -9,15 +9,22 @@ const reportRoutes = require('./routes/reportRoutes');
 const statusLogRoutes = require('./routes/statusLogRoutes');
 const reportImageRoutes = require('./routes/reportImageRoutes');
 const swaggerRouter = require('./docs/swagger');
+const {
+  securityHeaders,
+  createRateLimiter,
+} = require('./middleware/securityMiddleware');
 const notFound = require('./middleware/notFound');
 const errorHandler = require('./middleware/errorHandler');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+app.disable('x-powered-by');
+app.use(securityHeaders);
+app.use(createRateLimiter());
 app.use(cors());
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
 app.get('/', (req, res) => {
   res.status(200).json({

@@ -43,4 +43,14 @@ describe('Health Check & API Documentation Endpoints', () => {
       message: 'Route not found',
     });
   });
+
+  test('includes HTTP security and rate-limit headers', async () => {
+    const res = await request(app).get('/');
+
+    expect(res.status).toBe(200);
+    expect(res.headers['x-powered-by']).toBeUndefined();
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.headers['x-frame-options']).toBe('DENY');
+    expect(res.headers['x-ratelimit-limit']).toBeDefined();
+  });
 });
