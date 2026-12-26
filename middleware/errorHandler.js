@@ -7,6 +7,7 @@ function errorHandler(err, req, res, next) {
   let statusCode = err.statusCode || err.status || 500;
   let message = err.message || 'Internal server error';
   let errors;
+  console.error('API Error:', err);
 
   if (err.name === 'SequelizeUniqueConstraintError') {
     statusCode = 409;
